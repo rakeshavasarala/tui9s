@@ -83,6 +83,7 @@ type App struct {
 	tv     *tview.Application
 	pages  *tview.Pages
 	layout *tview.Flex
+	body   *tview.Flex
 	header *tview.TextView
 	hints  *tview.TextView
 	table  *ui.Table
@@ -119,6 +120,7 @@ type App struct {
 	outputID     int
 	outputFollow bool
 	outputQuery  string
+	pageName     string
 }
 
 func New(opts Options) (*App, error) {
@@ -201,14 +203,15 @@ func (a *App) buildUI() {
 	a.filter = ui.FilterPrompt()
 	a.status = tview.NewTextView().SetDynamicColors(true)
 
-	body := tview.NewFlex().SetDirection(tview.FlexRow).
+	a.body = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(a.header, 1, 0, false).
 		AddItem(a.hints, 1, 0, false).
 		AddItem(a.table, 0, 1, true).
+		AddItem(a.status, 0, 0, false).
 		AddItem(a.footer, 1, 0, false)
 
 	a.layout = tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(body, 0, 1, true)
+		AddItem(a.body, 0, 1, true)
 
 	a.pages.AddPage("main", a.layout, true, true)
 	a.tv.SetRoot(a.pages, true).EnableMouse(false)
@@ -446,6 +449,7 @@ func (a *App) RenderChrome() {
 		crumbs = ""
 	}
 	a.footer.SetText(ui.Footer(crumbs, title, scope, count, filter, a.opts.Refresh.String(), flash))
+	a.renderStatus()
 }
 
 func (a *App) caps() resource.Capabilities {
@@ -462,6 +466,9 @@ func (a *App) Flashf(format string, args ...any) {
 }
 
 func (a *App) onKey(ev *tcell.EventKey) *tcell.EventKey {
+	if a.mode == "page" {
+		return a.handlePageKey(ev)
+	}
 	if a.mode == "output" {
 		return a.handleOutputKey(ev)
 	}
@@ -505,6 +512,9 @@ func (a *App) onKey(ev *tcell.EventKey) *tcell.EventKey {
 		a.Pop()
 		return nil
 	case tcell.KeyCtrlR:
+		if a.refreshBlocked() {
+			return nil
+		}
 		a.dao.DropAll()
 		a.Reload(true)
 		return nil
@@ -678,10 +688,14 @@ func (a *App) OpenFilter() {
 	a.filter.SetText(a.current().Filter)
 	a.filter.SetDoneFunc(func(key tcell.Key) {
 		if key == tcell.KeyEnter {
-			f := a.current()
-			f.Filter = a.filter.GetText()
-			a.SetCurrent(f)
+			filter := a.filter.GetText()
 			a.CloseModal()
+			if a.handleProductFilter(filter) {
+				return
+			}
+			f := a.current()
+			f.Filter = filter
+			a.SetCurrent(f)
 			a.applyFilterSort()
 			res := a.views()[a.current().View]
 			cols := a.columns(res, a.current())
@@ -708,6 +722,10 @@ func (a *App) CloseModal() {
 	a.pages.RemovePage("confirm")
 	a.pages.RemovePage("prompt")
 	a.pages.RemovePage("output")
+	if a.pageName != "" {
+		a.pages.RemovePage(a.pageName)
+		a.pageName = ""
+	}
 	a.mode = "table"
 	a.tv.SetFocus(a.table)
 }

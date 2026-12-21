@@ -1,6 +1,6 @@
 # tui9s
 
-Shared k9s-style terminal UI core for jf9s and az9s.
+Shared k9s-style terminal UI core for jf9s, az9s and glab9s.
 
 tui9s owns tables, keys, dialogs, skins, cache, and safety rules. Product tools supply views, auth, and header fields.
 
@@ -25,6 +25,8 @@ Users add custom actions in `~/.config/<tool>/plugins.yaml` and `plugins.d/*.yam
 ## Versioning
 
 Releases use semver tags. Tools pin a version.
+
+v0.2.2 adds optional product hooks: `StatusHost` for a one-line status strip, `RefreshHost` to block `Ctrl-R`, `FilterHost` to take over `/`, and `App.ShowPage` / `HidePage` for full-screen product pages. Hosts that omit them keep the v0.2.1 behaviour.
 
 ## License
 
