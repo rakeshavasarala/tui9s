@@ -266,7 +266,11 @@ type Manager struct {
 }
 
 // LiveRun is one recorded plugin run.
+// Status, Exit, Duration, and Cancel are updated from the runner goroutine and
+// read from the UI thread, so callers must use the locked accessors.
 type LiveRun struct {
+	mu sync.Mutex
+
 	ID       int
 	Name     string
 	Plugin   Plugin
@@ -278,6 +282,49 @@ type LiveRun struct {
 	Output   *SafeBuf
 	Cancel   context.CancelFunc
 	Follow   bool
+}
+
+// LiveState is a snapshot of the fields that change while a run is active.
+type LiveState struct {
+	Status   string
+	Exit     string
+	Duration time.Duration
+}
+
+func (r *LiveRun) SetStatus(status string) {
+	r.mu.Lock()
+	r.Status = status
+	r.mu.Unlock()
+}
+
+func (r *LiveRun) SetCancel(cancel context.CancelFunc) {
+	r.mu.Lock()
+	r.Cancel = cancel
+	r.mu.Unlock()
+}
+
+func (r *LiveRun) Finish(status, exit string, duration time.Duration) {
+	r.mu.Lock()
+	r.Status = status
+	r.Exit = exit
+	r.Duration = duration
+	r.mu.Unlock()
+}
+
+func (r *LiveRun) State() LiveState {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return LiveState{Status: r.Status, Exit: r.Exit, Duration: r.Duration}
+}
+
+func (r *LiveRun) CancelIfActive() {
+	r.mu.Lock()
+	cancel := r.Cancel
+	status := r.Status
+	r.mu.Unlock()
+	if cancel != nil && (status == "running" || status == "queued") {
+		cancel()
+	}
 }
 
 // SafeBuf is a concurrency-safe output buffer.
@@ -338,14 +385,14 @@ func (m *Manager) Enqueue(run *LiveRun, start func(*LiveRun)) {
 	m.runs = append(m.runs, run)
 	m.trimLocked()
 	if m.active >= m.maxBG {
-		run.Status = "queued"
+		run.SetStatus("queued")
 		m.queue = append(m.queue, run)
 		m.mu.Unlock()
 		m.notify()
 		return
 	}
 	m.active++
-	run.Status = "running"
+	run.SetStatus("running")
 	m.mu.Unlock()
 	m.notify()
 	go m.launch(run, start)
@@ -360,7 +407,7 @@ func (m *Manager) launch(run *LiveRun, start func(*LiveRun)) {
 		next = m.queue[0]
 		m.queue = m.queue[1:]
 		m.active++
-		next.Status = "running"
+		next.SetStatus("running")
 	}
 	m.trimLocked()
 	m.mu.Unlock()

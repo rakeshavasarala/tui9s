@@ -99,14 +99,15 @@ func (v *runsView) List(ctx context.Context, s resource.Scope, cursor string) (r
 	rows := make([]resource.Row, 0, len(runs))
 	for _, run := range runs {
 		started := run.Started.Format(time.RFC3339)
+		state := run.State()
 		dur := ""
-		if run.Duration > 0 {
-			dur = run.Duration.Round(time.Millisecond).String()
+		if state.Duration > 0 {
+			dur = state.Duration.Round(time.Millisecond).String()
 		}
 		rows = append(rows, resource.Row{
 			Key:   strconv.Itoa(run.ID),
-			Cells: []string{run.Name, started, strconv.Itoa(run.Rows), run.Status, run.Exit, dur},
-			Sort:  []any{run.Name, run.Started, run.Rows, run.Status, run.Exit, run.Duration},
+			Cells: []string{run.Name, started, strconv.Itoa(run.Rows), state.Status, state.Exit, dur},
+			Sort:  []any{run.Name, run.Started, run.Rows, state.Status, state.Exit, state.Duration},
 		})
 	}
 	return resource.Page{Rows: rows, Total: len(rows)}, nil

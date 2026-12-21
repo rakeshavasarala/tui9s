@@ -116,7 +116,7 @@ func TestQueueLimit(t *testing.T) {
 		m.Enqueue(run, func(r *LiveRun) {
 			started <- struct{}{}
 			<-release
-			r.Status = "ok"
+			r.Finish("ok", "0", time.Millisecond)
 		})
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -126,7 +126,7 @@ func TestQueueLimit(t *testing.T) {
 	require.Equal(t, 4, m.Active())
 	queued := 0
 	for _, r := range m.Snapshot() {
-		if r.Status == "queued" {
+		if r.State().Status == "queued" {
 			queued++
 		}
 	}
@@ -150,4 +150,23 @@ func TestCleanupWorkDirs(t *testing.T) {
 	CleanupWorkDirs()
 	_, err = os.Stat(dir)
 	require.True(t, os.IsNotExist(err))
+}
+
+func TestLiveRunStateConcurrent(t *testing.T) {
+	run := &LiveRun{Name: "p", Output: &SafeBuf{}}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 2000; i++ {
+			run.SetCancel(func() {})
+			run.Finish("ok", "0", time.Millisecond)
+			run.SetStatus("running")
+		}
+	}()
+	for i := 0; i < 2000; i++ {
+		_ = run.State()
+		run.CancelIfActive()
+		_ = run.Output.String()
+	}
+	<-done
 }

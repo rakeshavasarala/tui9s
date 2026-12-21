@@ -301,7 +301,7 @@ func (a *App) runBackground(pending pendingPlugin, workdir string) {
 	live := &plugin.LiveRun{Name: p.Name, Plugin: p, Started: time.Now(), Rows: len(pending.rows), Status: "queued"}
 	a.runs.Enqueue(live, func(run *plugin.LiveRun) {
 		ctx, cancel := context.WithTimeout(context.Background(), p.Timeout)
-		run.Cancel = cancel
+		run.SetCancel(cancel)
 		defer cancel()
 		runner := plugin.Runner{}
 		var last plugin.Result
@@ -312,18 +312,16 @@ func (a *App) runBackground(pending pendingPlugin, workdir string) {
 				break
 			}
 		}
-		run.Duration = time.Since(run.Started)
-		run.Exit = last.Exit
+		status := "failed"
 		switch last.Exit {
 		case "0":
-			run.Status = "ok"
+			status = "ok"
 		case "cancelled":
-			run.Status = "cancelled"
+			status = "cancelled"
 		case "timeout":
-			run.Status = "timed out"
-		default:
-			run.Status = "failed"
+			status = "timed out"
 		}
+		run.Finish(status, last.Exit, time.Since(run.Started))
 		a.cleanupWorkDir(workdir)
 		a.tv.QueueUpdateDraw(func() {
 			a.Flashf("%s %s: exit %s", plugin.FormatChord(p.ShortCut), p.Name, last.Exit)
@@ -390,7 +388,7 @@ func (a *App) refreshOutput() {
 	title := "output"
 	if run != nil {
 		text = run.Output.String()
-		title = fmt.Sprintf("%s %s", run.Name, run.Status)
+		title = fmt.Sprintf("%s %s", run.Name, run.State().Status)
 		if a.outputQuery != "" {
 			text = filterOutput(text, a.outputQuery)
 		}
@@ -423,8 +421,8 @@ func (a *App) handleOutputKey(ev *tcell.EventKey) *tcell.EventKey {
 		a.closeOutput()
 		return nil
 	case tcell.KeyCtrlC:
-		if run := a.runs.Get(a.outputID); run != nil && run.Cancel != nil && (run.Status == "running" || run.Status == "queued") {
-			run.Cancel()
+		if run := a.runs.Get(a.outputID); run != nil {
+			run.CancelIfActive()
 		}
 		return nil
 	}
