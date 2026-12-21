@@ -15,6 +15,8 @@ func TestPathsHonourXDG(t *testing.T) {
 	require.Equal(t, "/tmp/xdg-config/jf9s", p.ConfigDir())
 	require.Equal(t, "/tmp/xdg-state/jf9s", p.StateDir())
 	require.Equal(t, "/tmp/xdg-config/jf9s/hotkeys.yaml", p.HotkeysFile())
+	require.Equal(t, "/tmp/xdg-config/jf9s/plugins.yaml", p.PluginsFile())
+	require.Equal(t, "/tmp/xdg-config/jf9s/plugins.d", p.PluginsDir())
 	az := NewPaths("az9s")
 	require.Equal(t, "/tmp/xdg-config/az9s", az.ConfigDir())
 }

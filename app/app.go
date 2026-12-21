@@ -14,6 +14,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rakeshavasarala/tui9s/config"
 	"github.com/rakeshavasarala/tui9s/dao"
+	"github.com/rakeshavasarala/tui9s/plugin"
 	"github.com/rakeshavasarala/tui9s/resource"
 	"github.com/rakeshavasarala/tui9s/safety"
 	"github.com/rakeshavasarala/tui9s/ui"
@@ -110,6 +111,14 @@ type App struct {
 	cancel     context.CancelFunc
 	mode       string
 	pending    pendingAction
+
+	catalog      plugin.Catalog
+	runs         *plugin.Manager
+	pendingPlug  pendingPlugin
+	pendingWork  string
+	outputID     int
+	outputFollow bool
+	outputQuery  string
 }
 
 func New(opts Options) (*App, error) {
@@ -153,6 +162,7 @@ func New(opts Options) (*App, error) {
 		a.skin = config.DefaultSkin()
 	}
 	a.buildUI()
+	a.loadPlugins()
 	return a, nil
 }
 
@@ -167,10 +177,16 @@ func (a *App) SetFlash(msg string)             { a.flash = msg }
 func (a *App) Rows() []resource.Row            { return a.rows }
 
 func (a *App) views() map[string]resource.Resource {
-	if a.host == nil {
-		return nil
+	out := map[string]resource.Resource{}
+	if a.host != nil {
+		for k, v := range a.host.Views() {
+			out[k] = v
+		}
 	}
-	return a.host.Views()
+	for k, v := range a.coreViews() {
+		out[k] = v
+	}
+	return out
 }
 
 func (a *App) buildUI() {
@@ -273,7 +289,8 @@ func (a *App) Reload(force bool) {
 		a.Flashf("unknown view %s", frame.View)
 		return
 	}
-	if a.host != nil && !a.host.Ready() {
+	core := frame.View == "plugins" || frame.View == "runs"
+	if a.host != nil && !a.host.Ready() && !core {
 		if a.host.Offline(a, frame.View) {
 			return
 		}
@@ -410,9 +427,10 @@ func (a *App) RenderChrome() {
 		for _, act := range res.Actions(row, a.caps()) {
 			pairs = append(pairs, [2]string{act.Binding, act.Name})
 		}
+		pairs = append(pairs, a.pluginHints()...)
 		hints = ui.Hints(pairs)
 	} else {
-		hints = "[yellow][-]"
+		hints = ui.Hints(a.pluginHints())
 	}
 	a.hints.SetText(hints)
 
@@ -444,7 +462,10 @@ func (a *App) Flashf(format string, args ...any) {
 }
 
 func (a *App) onKey(ev *tcell.EventKey) *tcell.EventKey {
-	if a.mode == "cmd" || a.mode == "filter" || a.mode == "prompt" || a.mode == "confirm" {
+	if a.mode == "output" {
+		return a.handleOutputKey(ev)
+	}
+	if a.mode == "cmd" || a.mode == "filter" || a.mode == "prompt" || a.mode == "confirm" || a.mode == "output-search" {
 		if ev.Key() == tcell.KeyEscape {
 			a.CloseModal()
 			return nil
@@ -459,8 +480,15 @@ func (a *App) onKey(ev *tcell.EventKey) *tcell.EventKey {
 		return ev
 	}
 
+	if a.tryPlugin(ev) {
+		return nil
+	}
+
 	switch ev.Key() {
 	case tcell.KeyEnter:
+		if a.handleCoreEnter() {
+			return nil
+		}
 		a.drill()
 		return nil
 	case tcell.KeyEscape:
@@ -623,7 +651,7 @@ func (a *App) OpenCommand() {
 }
 
 func (a *App) complete(current string) []string {
-	names := []string{"q", "quit"}
+	names := []string{"q", "quit", "plugins", "runs"}
 	if a.host != nil {
 		names = append(names, a.host.Completions()...)
 		for alias := range a.host.Aliases() {
@@ -679,6 +707,7 @@ func (a *App) CloseModal() {
 	a.pages.RemovePage("help")
 	a.pages.RemovePage("confirm")
 	a.pages.RemovePage("prompt")
+	a.pages.RemovePage("output")
 	a.mode = "table"
 	a.tv.SetFocus(a.table)
 }
@@ -724,6 +753,7 @@ func (a *App) ShowHelp() {
 			pairs = append(pairs, [2]string{act.Binding, act.Name})
 		}
 	}
+	pairs = append(pairs, a.pluginHints()...)
 	tv := tview.NewTextView().SetText(ui.HelpText(pairs)).SetScrollable(true)
 	tv.SetBorder(true).SetTitle(" help ")
 	a.mode = "detail"

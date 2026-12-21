@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rakeshavasarala/tui9s/schemas/plugin.merged.schema.json",
+  "title": "tui9s merged plugin",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "shortCut", "description", "scopes", "enabled"],
+  "properties": {
+    "name": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+    "shortCut": { "type": "string", "pattern": "^(?i)(alt|ctrl)-[a-z0-9]$" },
+    "description": { "type": "string" },
+    "scopes": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "command": { "type": "string" },
+    "args": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["command"],
+        "properties": {
+          "command": { "type": "string" },
+          "args": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "when": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "type": "string", "enum": ["file", "folder"] }
+      }
+    },
+    "workdir": { "type": "boolean" },
+    "background": { "type": "boolean" },
+    "confirm": { "type": "boolean" },
+    "readOnly": { "type": "boolean" },
+    "multi": { "type": "boolean" },
+    "env": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "timeout": { "type": "string" },
+    "enabled": { "type": "boolean" }
+  },
+  "oneOf": [
+    { "required": ["command"] },
+    { "required": ["steps"] }
+  ]
+}

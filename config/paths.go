@@ -65,6 +65,14 @@ func (p Paths) HotkeysFile() string {
 	return filepath.Join(p.ConfigDir(), "hotkeys.yaml")
 }
 
+func (p Paths) PluginsFile() string {
+	return filepath.Join(p.ConfigDir(), "plugins.yaml")
+}
+
+func (p Paths) PluginsDir() string {
+	return filepath.Join(p.ConfigDir(), "plugins.d")
+}
+
 func (p Paths) SkinsDir() string {
 	return filepath.Join(p.ConfigDir(), "skins")
 }
